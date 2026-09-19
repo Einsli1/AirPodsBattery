@@ -80,18 +80,6 @@ keyPassword=******
 | 8 | 开盖计数 |
 | 11–26 | 加密部分（无需解析） |
 
-### 已验证不可用的路径
-
-在同一台 HyperOS 设备上实测，以下方案都拿不到 AirPods 电量，不必再试：
-
-| 方案 | 结果 |
-|------|------|
-| `BluetoothDevice.getBatteryLevel()`（反射） | 恒为 `-1` |
-| `BATTERY_LEVEL_CHANGED` 隐藏广播 | 不下发给第三方 App |
-| `BluetoothManager.getConnectedDevices()` | 返回空列表 |
-| 主动 GATT 连接读 `0x180F` | AirPods 不暴露该标准电池服务 |
-| `setLegacy(false)` + 扩展广播 | 第三方收不到任何 extended adv |
-
 ## License
 
 [MIT](LICENSE)

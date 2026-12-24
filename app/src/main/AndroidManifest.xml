@@ -9,6 +9,7 @@
     <uses-feature android:name="android.hardware.bluetooth_le" android:required="false" />
 
     <application
+        android:icon="@mipmap/ic_launcher"
         android:theme="@style/Theme.AirPodsBattery"
         android:label="AirPods Battery"
         android:allowBackup="true"

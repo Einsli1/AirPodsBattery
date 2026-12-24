@@ -1,15 +1,17 @@
 # AirPodsBattery
 
-在 Android 上查看 AirPods 电量的轻量 App —— Kotlin + Jetpack Compose 单 Activity，无第三方依赖，无需配对、无需 root。
+在 Android 上查看 AirPods 电量的轻量 App —— Kotlin + Jetpack Compose 单 Activity，BLE 模式无需配对，精确读数需要已连接的耳机和系统支持。
 
 分项显示**左耳 / 右耳 / 充电盒**电量与充电状态，并自动识别型号。
 
 <p align="center">
-  <img src="screenshot.png" width="320" alt="AirPodsBattery 截图">
+  <img src="docs/images/battery.png" width="300" alt="AirPods Pro 2 分项电量和 BLE 来源提示">
+  <img src="docs/images/popup.png" width="300" alt="AirPods Pro 2 开盖弹窗">
 </p>
 
 ## 功能
 
+- **开盖弹窗**：检测到开盖后从屏幕底部弹出电量卡片，复刻 iPhone 的效果（造型、电量条、充电闪电、动画、深浅色）
 - 左耳 / 右耳 / 充电盒 分项电量
 - 充电状态、佩戴状态
 - 自动识别型号：AirPods 1/2/3/4、AirPods Pro / Pro 2 / Pro 3、AirPods Max
@@ -23,16 +25,31 @@
 
 ## 安装
 
-到 [Releases](../../releases) 下载最新 APK 安装。
+到 [最新版本](https://github.com/Einsli1/AirPodsBattery/releases/latest) 下载 APK 安装。
 
 首次打开需授予「附近的设备」权限（Android 12+）。
 
 ## 使用说明
 
-- 电量来自 AirPods 的 BLE「靠近配对」广播（Apple 制造商数据 type `0x07`）。
-- **合盖放在充电盒里时，耳机只发 Find My 广播、不发 `0x07` 电量广播**；请开盖或佩戴后再查看。
-- 电量按 10% 一档上报，显示为区间中值（与 iOS 显示习惯一致）。
-- 部分新固件会把电量字段置为未知值，此时只能识别到设备、读不到电量。
+保持 App 在前台，主卡片和弹窗会标出当前数据来源。
+
+- **AAP · 设备上报**。已配对、名称包含 AirPods 且已连接音频时尝试订阅。收到有效读数后按原值显示，可保留 1 个百分点的变化。部分 Android 系统限制经典蓝牙 L2CAP 接口，无法保证每台手机都能使用。
+- **BLE · 每 10% 一档**。开盖或佩戴耳机时扫描附近的 AirPods。显示每档中值，例如 75% 是估算值，满电显示 100%。多副同型号设备在附近时，信号最强的设备不一定是自己的。
+- **系统 · 整体电量**。没有可用分项时尝试显示已连接耳机的系统读数，不将其拆成左右耳电量。
+- 没有读数时显示 `--`。点击主卡片仍可查看标注为「演示数据」的样例。
+
+### 开盖弹窗
+
+打开耳机盒盖（或把耳机戴上）时，会从屏幕底部弹出电量卡片，外观与交互对齐 iPhone：
+
+- 底部滑出 + 轻微回弹（spring），内容同时有一个「放大落定」的小动画
+- 居中显示设备名；下面一排是左耳 / 右耳 / 充电盒的造型图
+- 每张图下方是 iOS 电量条 + 百分比，充电时右侧带闪电，电量 ≤ 20% 变红
+- 左右耳电量与充电状态相同时合并成「一副耳机」一列，否则分开显示并带 `L` / `R` 徽标
+- 跟随系统深浅色：浅色下就是经典的白色玻璃卡片
+- 点右上角 ✕ 或卡片外的空白处收起；开盖期间保持显示，合盖后约 8 秒自动消失
+
+**预览**：没带耳机时，点一下主页那张大百分比卡片即可弹出演示数据，直接看效果。
 
 ## 自行编译
 
@@ -54,17 +71,11 @@ keyPassword=******
 
 ## 技术要点
 
-如果要在自己的项目里复现，下面几条是关键（实现见 `MainActivity.kt`）：
-
-1. **必须走批量扫描通道**：`ScanSettings.setReportDelay(...) > 0`，结果从
-   `onBatchScanResults()` 回调返回。
-   部分 ROM（实测 Xiaomi HyperOS）会把 AirPods 的 `0x07` 电量帧从**普通扫描通道**里剥离，
-   只有**批量通道**能拿到完整帧 —— 这是最常见的「别的 App 能读、我的读不到」的原因。
-2. **用 `ScanRecord.getBytes()` 的原始字节自己遍历 AD 结构**，不要只用
-   `manufacturerSpecificData`：它是 `SparseArray`，同一 company ID 只保留最后一条，
-   `0x07` 会被同一个包里的 `0x12`（Find My）覆盖掉。
-3. `ScanFilter` 按 Apple 厂商数据（`0x004C`）过滤，可大幅降低结果量。
-4. 电量 nibble → 百分比：`0..9` → `n*10+5`，`10` → `100`。
+- `AudioDevices.kt` 通过 A2DP 和 HEADSET 的 profile proxy 判断音频连接。仅配对不会触发 AAP。
+- `AapClient.kt` 尝试使用经典蓝牙 PSM `0x1001`，发送握手和通知订阅，首次等待 10 秒。连接失败不影响 BLE。协议参考 [LibrePods 的 AAP 文档](https://github.com/librepods-org/librepods/blob/main/docs/AAP%20Definitions.md)。
+- `BatteryData.kt` 独立解析各来源。BLE 按地址保留最新帧，22 秒过期。优先使用有效 AAP 报告，其次是 BLE 分项，最后是系统整体电量。
+- `MainActivity.kt` 请求 1 秒批量扫描，实际回调间隔由系统决定。读取原始 AD 结构中的 Apple 厂商段（小端 `4C 00`），兼容同一包内重复的厂商 ID。
+- 运行 `./gradlew :app:testReleaseUnitTest` 检查解析、读数时效和回退逻辑。
 
 ### 报文格式（Apple 制造商数据，type `0x07`）
 
@@ -74,9 +85,9 @@ keyPassword=******
 | 1 | 长度，`0x19`（25） |
 | 2 | 前缀 / 保留 |
 | 3–4 | 型号 ID（大端），如 `0x1420` = AirPods Pro 2、`0x0E20` = AirPods Pro |
-| 5 | 状态位：`0x20` 主耳机为左耳、`0x02` 主耳机佩戴中、`0x08` 副耳机佩戴中 |
-| 6 | 高半字节 = 主耳机电量，低半字节 = 副耳机电量 |
-| 7 | 低半字节 = 充电盒电量，高半字节 = 充电标志（bit0 右 / bit1 左 / bit2 盒） |
+| 5 | 状态位，`0x20` 指示左右耳字段顺序 |
+| 6 | 状态位 `0x20` 置位时低半字节为左耳，否则为右耳 |
+| 7 | 低半字节 = 充电盒电量，`0x10` / `0x20` 分别对应低 / 高半字节所指耳机的充电状态，`0x40` 对应盒子 |
 | 8 | 开盖计数 |
 | 11–26 | 加密部分（无需解析） |
 
